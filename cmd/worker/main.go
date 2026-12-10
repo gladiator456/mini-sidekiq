@@ -15,7 +15,9 @@ import (
 const concurrency = 5
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	rdb := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 
 	fmt.Printf("starting %d workers...\n", concurrency)
@@ -28,13 +30,27 @@ func main() {
 			workerLoop(ctx, rdb, id)
 		}(i)
 	}
-	wg.Wait() // yeh hamesha ruka rahega, kyunki loops kabhi khatam nahi hote
+
+	wg.Wait()
+	fmt.Println("all workers stopped, bye")
 }
 
 func workerLoop(ctx context.Context, rdb *redis.Client, id int) {
 	for {
-		res, err := rdb.BRPop(ctx, 0, "myqueue").Result()
+		// shutdown aaya? to naya job mat uthao
+		if ctx.Err() != nil {
+			fmt.Printf("[worker %d] stopping\n", id)
+			return
+		}
+
+		res, err := rdb.BRPop(ctx, time.Second, "myqueue").Result()
+		if err == redis.Nil {
+			continue // 1 second mein koi job nahi aayi, dobara check karo
+		}
 		if err != nil {
+			if ctx.Err() != nil {
+				continue // shutdown ki wajah se error, upar check pakad lega
+			}
 			fmt.Printf("[worker %d] error: %v\n", id, err)
 			time.Sleep(time.Second)
 			continue
