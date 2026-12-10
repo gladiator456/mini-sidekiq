@@ -2,38 +2,21 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
-
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 
 	minisidekiq "github.com/gladiator456/mini-sidekiq"
 )
 
 func main() {
-	ctx := context.Background()
-	rdb := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
+	c := minisidekiq.NewClient("localhost:6379")
+	defer c.Close()
 
-	for i := 1; i <= 5; i++ {
-		payload, _ := json.Marshal(map[string]string{
-			"to": fmt.Sprintf("user%d@example.com", i),
-		})
-
-		job := &minisidekiq.Job{
-			ID:         uuid.NewString(),
-			Type:       "send_email",
-			Payload:    payload,
-			EnqueuedAt: time.Now().UTC(),
-		}
-
-		data, err := job.Marshal()
+	for i := 1; i <= 20; i++ {
+		id, err := c.Enqueue(context.Background(), "send_email",
+			map[string]string{"to": fmt.Sprintf("user%d@example.com", i)})
 		if err != nil {
 			panic(err)
 		}
-
-		rdb.LPush(ctx, "myqueue", data)
-		fmt.Println("pushed:", job.ID, job.Type)
+		fmt.Println("enqueued", id)
 	}
 }
