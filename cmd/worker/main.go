@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	minisidekiq "github.com/gladiator456/mini-sidekiq"
 )
 
 func main() {
@@ -15,16 +18,26 @@ func main() {
 	fmt.Println("worker started, waiting for jobs...")
 
 	for {
-		// BRPOP: job aane tak wait karta hai (0 = hamesha)
 		res, err := rdb.BRPop(ctx, 0, "myqueue").Result()
 		if err != nil {
 			fmt.Println("error:", err)
 			time.Sleep(time.Second)
 			continue
 		}
-		// res[0] = queue ka naam, res[1] = job
-		fmt.Println("processing:", res[1])
+
+		job, err := minisidekiq.UnmarshalJob([]byte(res[1]))
+		if err != nil {
+			fmt.Println("bad job:", err)
+			continue
+		}
+
+		var p struct {
+			To string `json:"to"`
+		}
+		json.Unmarshal(job.Payload, &p)
+
+		fmt.Printf("processing %s (%s) -> %s\n", job.ID, job.Type, p.To)
 		time.Sleep(time.Second) // pretend kaam ho raha hai
-		fmt.Println("done:", res[1])
+		fmt.Println("done:", job.ID)
 	}
 }
